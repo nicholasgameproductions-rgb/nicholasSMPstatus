@@ -92,7 +92,7 @@ def make_embed():
             {"name": "👥 Players", "value": players, "inline": True},
             {"name": "🎮 Version", "value": version, "inline": True},
             {"name": "📡 Ping", "value": ping, "inline": True},
-            {"name": "🌐 Server Address", "value": f"`{SERVER}`", "inline": False},
+            {"name": "🌐 Server Address", "value": f"`{server}'", "inline": False},
             {"name": "📜 MOTD", "value": motd, "inline": False},
         ],
         "footer": {"text": "NicholasSMP • nicholasgpSMPofficial-Auto Upd"},
