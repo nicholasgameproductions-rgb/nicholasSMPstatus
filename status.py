@@ -5,7 +5,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-SERVER = "nicholasgp.collegeisfun.site"
+SERVER = "nicholasgp.englishisfun.site"
 API = f"https://topeaglerservers.com/api/status/{SERVER}"
 WEBHOOK = os.environ["DISCORD_WEBHOOK_URL"].strip().rstrip("/")
 MESSAGE_ID = os.getenv("DISCORD_MESSAGE_ID", "").strip()
