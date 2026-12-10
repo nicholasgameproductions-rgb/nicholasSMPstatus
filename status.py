@@ -10,40 +10,61 @@ from datetime import datetime, timezone
 
 SERVER = "nicholasgp.englishisfun.site"
 BACKUP = "nicholasgp.eagler.host"
+
 WEBSITE = "https://ngp-hub.nicholasgameproductions.workers.dev/"
+ORIGIN = "https://englishisfun.site"
+
 VERSION = "1.12.2"
 
-WEBHOOK = os.getenv("DISCORD_WEBHOOK_URL", "").strip().rstrip("/")
-MESSAGE_ID = os.getenv("DISCORD_MESSAGE_ID", "").strip()
+WEBHOOK = os.getenv(
+    "DISCORD_WEBHOOK_URL", ""
+).strip().rstrip("/")
+
+MESSAGE_ID = os.getenv(
+    "DISCORD_MESSAGE_ID", ""
+).strip()
 
 TIMEOUT = 10
+
 
 # HTTP REQUESTS
 
 def request_json(url, method="GET", payload=None):
-    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    body = (
+        json.dumps(payload).encode("utf-8")
+        if payload is not None
+        else None
+    )
 
     request = urllib.request.Request(
         url,
         data=body,
         method=method,
         headers={
-            "User-Agent": "Mozilla/5.0 NicholasSMP-Status/9.0",
+            "User-Agent": "Mozilla/5.0 NicholasSMP-Status/10.0",
             "Accept": "application/json",
             "Content-Type": "application/json",
         },
     )
 
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+    with urllib.request.urlopen(
+        request, timeout=TIMEOUT
+    ) as response:
         raw = response.read()
         return json.loads(raw) if raw else {}
 
 
 def log_error(source, error):
     if isinstance(error, urllib.error.HTTPError):
-        print(f"{source}: HTTP {error.code}", flush=True)
+        print(
+            f"{source}: HTTP {error.code}",
+            flush=True,
+        )
     else:
-        print(f"{source}: {type(error).__name__}", flush=True)
+        print(
+            f"{source}: {type(error).__name__}",
+            flush=True,
+        )
 
 
 # FORMATTING
@@ -55,7 +76,12 @@ def clean(value):
     if isinstance(value, list):
         value = "\n".join(str(item) for item in value)
 
-    value = re.sub(r"(?i)§[0-9a-fk-orx]", "", str(value))
+    value = re.sub(
+        r"(?i)§[0-9a-fk-orx]",
+        "",
+        str(value),
+    )
+
     value = value.replace("@", "@\u200b")
 
     return value.strip()[:1000] or "Unknown"
@@ -76,10 +102,13 @@ def number(value):
 def quality(ping):
     if ping is None:
         return "Unknown"
+
     if ping <= 80:
         return "Excellent"
+
     if ping <= 150:
         return "Good"
+
     if ping <= 250:
         return "Fair"
 
@@ -90,7 +119,9 @@ def player_bar(count, maximum):
     if count is None or not maximum:
         return "░" * 12
 
-    filled = round(max(0, min(1, count / maximum)) * 12)
+    filled = round(
+        max(0, min(1, count / maximum)) * 12
+    )
 
     if count > 0:
         filled = max(1, filled)
@@ -98,12 +129,15 @@ def player_bar(count, maximum):
     return "█" * filled + "░" * (12 - filled)
 
 
-# DIRECT SERVER CONNECTION
+# DIRECT EAGLERCRAFT CONNECTION
 
 def query_websocket(address):
     import websocket
 
-    print(f"Checking WSS: {address}", flush=True)
+    print(
+        f"Checking WSS: {address}",
+        flush=True,
+    )
 
     connection = None
 
@@ -113,7 +147,7 @@ def query_websocket(address):
         connection = websocket.create_connection(
             f"wss://{address}",
             timeout=TIMEOUT,
-            origin=WEBSITE,
+            origin=ORIGIN,
         )
 
         connection.send("Accept: MOTD")
@@ -135,6 +169,7 @@ def query_websocket(address):
 
             try:
                 packet = json.loads(raw)
+
             except (ValueError, TypeError):
                 continue
 
@@ -152,11 +187,14 @@ def query_websocket(address):
             if count is None or maximum is None:
                 continue
 
-            ping = round((time.monotonic() - start) * 1000)
+            ping = round(
+                (time.monotonic() - start) * 1000
+            )
 
             print(
                 f"WSS SUCCESS: {address} | "
-                f"{count}/{maximum} players | {ping}ms",
+                f"{count}/{maximum} players | "
+                f"{ping}ms",
                 flush=True,
             )
 
@@ -184,9 +222,15 @@ def query_websocket(address):
 # BACKUP STATUS API
 
 def query_api(address):
-    url = f"https://topeaglerservers.com/api/status/{address}"
+    url = (
+        "https://topeaglerservers.com/api/status/"
+        + address
+    )
 
-    print(f"Checking API: {address}", flush=True)
+    print(
+        f"Checking API: {address}",
+        flush=True,
+    )
 
     response = request_json(url)
 
@@ -221,7 +265,9 @@ def query_api(address):
         "players": number(players.get("online")),
         "max": number(players.get("max")),
         "ping": number(ping),
-        "version": clean(server.get("version") or VERSION),
+        "version": clean(
+            server.get("version") or VERSION
+        ),
         "motd": clean(server.get("motd")),
         "source": "Status API",
         "address": address,
@@ -236,7 +282,10 @@ def get_status():
             return query_websocket(address)
 
         except Exception as error:
-            log_error(f"WSS {address}", error)
+            log_error(
+                f"WSS {address}",
+                error,
+            )
 
     offline_results = []
 
@@ -250,7 +299,10 @@ def get_status():
             offline_results.append(result)
 
         except Exception as error:
-            log_error(f"API {address}", error)
+            log_error(
+                f"API {address}",
+                error,
+            )
 
     for result in offline_results:
         if result["address"] == BACKUP:
@@ -279,34 +331,55 @@ def make_embed():
         color = 0x57F287
 
         if result["address"] == SERVER:
-            description = "The server is online and ready to play."
+            description = (
+                "The server is online and ready to play."
+            )
         else:
             description = (
-                "The server is responding through an alternate status source."
+                "The server is responding through "
+                "an alternate status source."
             )
 
     elif online is False:
         status = "🔴 OFFLINE"
         color = 0xED4245
-        description = "The status service reports the server offline."
+
+        description = (
+            "The status service reports the server offline."
+        )
 
     else:
         status = "🟡 STATUS UNAVAILABLE"
         color = 0xFEE75C
-        description = "Unable to verify the current server status."
+
+        description = (
+            "Unable to verify the current server status."
+        )
 
     count = result["players"]
     maximum = result["max"]
     ping = result["ping"]
 
     if online is True and count is not None:
-        players = f"{count} / {maximum if maximum is not None else '?'}"
-        players = f"**{players}**\n`{player_bar(count, maximum)}`"
+        players = (
+            f"{count} / "
+            f"{maximum if maximum is not None else '?'}"
+        )
+
+        players = (
+            f"**{players}**\n"
+            f"`{player_bar(count, maximum)}`"
+        )
+
     else:
         players = "Unavailable"
 
     if online is True and ping is not None:
-        latency = f"**{ping} ms**\n{quality(ping)}"
+        latency = (
+            f"**{ping} ms**\n"
+            f"{quality(ping)}"
+        )
+
     else:
         latency = "Unavailable"
 
@@ -322,9 +395,11 @@ def make_embed():
             f"## {status}\n"
             f"{description}\n\n"
             "**SEASON 2**\n"
-            "Survival · OneBlock · Pillars · KitPvP · Dungeons"
+            "Survival · OneBlock · Pillars · "
+            "KitPvP · Dungeons"
         ),
         "color": color,
+
         "fields": [
             {
                 "name": "👥 Players",
@@ -353,14 +428,20 @@ def make_embed():
             },
             {
                 "name": "🔗 My Site",
-                "value": f"[ngp-hub.nicholasgameproductions.workers.dev"]({WEBSITE})",
+                "value": f"[NGP Hub]({WEBSITE})",
                 "inline": False,
             },
         ],
+
         "footer": {
-            "text": f"NicholasSMP • {result['source']}"
+            "text": (
+                f"NicholasSMP • {result['source']}"
+            )
         },
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+
+        "timestamp": datetime.now(
+            timezone.utc
+        ).isoformat(),
     }
 
 
@@ -372,7 +453,11 @@ def update_discord(payload):
 
         for attempt in range(3):
             try:
-                request_json(url, "PATCH", payload)
+                request_json(
+                    url,
+                    "PATCH",
+                    payload,
+                )
 
                 print(
                     "SUCCESS: Status message updated.",
@@ -390,7 +475,9 @@ def update_discord(payload):
                             error.read()
                         ).get("retry_after", 5)
 
-                        time.sleep(max(1, float(delay)))
+                        time.sleep(
+                            max(1, float(delay))
+                        )
 
                     except Exception:
                         time.sleep(5)
@@ -407,13 +494,19 @@ def update_discord(payload):
                         "Check DISCORD_MESSAGE_ID."
                     )
 
-                raise SystemExit("Discord request failed.")
+                raise SystemExit(
+                    "Discord request failed."
+                )
 
             except Exception as error:
                 log_error("Discord", error)
                 time.sleep(2 ** attempt)
 
-        raise SystemExit("Discord update failed after retries.")
+        raise SystemExit(
+            "Discord update failed after retries."
+        )
+
+    # FIRST-TIME SETUP ONLY
 
     payload["username"] = "NicholasSMP Status"
 
@@ -426,10 +519,15 @@ def update_discord(payload):
 
     except Exception as error:
         log_error("Discord", error)
-        raise SystemExit("Failed to create status message.")
+
+        raise SystemExit(
+            "Failed to create status message."
+        )
 
     if not response.get("id"):
-        raise SystemExit("Discord returned no message ID.")
+        raise SystemExit(
+            "Discord returned no message ID."
+        )
 
     print(
         f"DISCORD_MESSAGE_ID={response['id']}",
@@ -440,17 +538,26 @@ def update_discord(payload):
 # MAIN
 
 def main():
-    print("NicholasSMP Status Engine v9.0", flush=True)
+    print(
+        "NicholasSMP Status Engine v10.0",
+        flush=True,
+    )
 
     if not WEBHOOK:
-        raise SystemExit("Missing DISCORD_WEBHOOK_URL")
+        raise SystemExit(
+            "Missing DISCORD_WEBHOOK_URL"
+        )
 
     if MESSAGE_ID and not MESSAGE_ID.isdigit():
-        raise SystemExit("Invalid DISCORD_MESSAGE_ID")
+        raise SystemExit(
+            "Invalid DISCORD_MESSAGE_ID"
+        )
 
     payload = {
         "embeds": [make_embed()],
-        "allowed_mentions": {"parse": []},
+        "allowed_mentions": {
+            "parse": []
+        },
     }
 
     update_discord(payload)
