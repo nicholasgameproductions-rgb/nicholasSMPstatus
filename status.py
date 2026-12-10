@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 SERVER = "nicholasgp.englishisfun.site"
 BACKUP = "nicholasgp.eagler.host"
-WEBSITE = "https://englishisfun.site"
+WEBSITE = "https://ngp-hub.nicholasgameproductions.workers.dev/"
 VERSION = "1.12.2"
 
 WEBHOOK = os.getenv("DISCORD_WEBHOOK_URL", "").strip().rstrip("/")
