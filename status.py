@@ -1,26 +1,28 @@
 import json
 import os
 import re
-import sys
 import time
-import urllib.error
 import urllib.request
+import urllib.error
 from datetime import datetime, timezone
 
-# ───────── CONFIGURATION ─────────
+# ━━━━━━━━━ CONFIGURATION ━━━━━━━━━
 
 SERVER = "nicholasgp.englishisfun.site"
-SERVER_ID = "nicholasgp"
+BACKUP = "nicholasgp.eagler.host"
+VERSION = "1.12.2"
 
-API = f"https://topeaglerservers.com/api/status/{SERVER_ID}"
+WEBHOOK = os.getenv(
+    "DISCORD_WEBHOOK_URL", ""
+).strip().rstrip("/")
 
-WEBHOOK = os.getenv("DISCORD_WEBHOOK_URL", "").strip().rstrip("/")
-MESSAGE_ID = os.getenv("DISCORD_MESSAGE_ID", "").strip()
+MESSAGE_ID = os.getenv(
+    "DISCORD_MESSAGE_ID", ""
+).strip()
 
-TIMEOUT = 20
-MAX_RETRIES = 3
+TIMEOUT = 10
 
-# ───────── HTTP REQUESTS ─────────
+# ━━━━━━━━━ HTTP ━━━━━━━━━
 
 def request_json(url, method="GET", payload=None):
     body = (
@@ -34,7 +36,7 @@ def request_json(url, method="GET", payload=None):
         data=body,
         method=method,
         headers={
-            "User-Agent": "NicholasSMP-Status/7.0",
+            "User-Agent": "Mozilla/5.0 NicholasSMP-Status/8.0",
             "Accept": "application/json",
             "Content-Type": "application/json",
         },
@@ -47,194 +49,336 @@ def request_json(url, method="GET", payload=None):
         return json.loads(raw) if raw else {}
 
 
-def get_status():
-    for attempt in range(1, MAX_RETRIES + 1):
-        try:
-            data = request_json(API)
-
-            if not isinstance(data, dict):
-                raise ValueError("Invalid API response")
-
-            if data.get("success") is False:
-                raise ValueError("API returned success=false")
-
-            server = data.get("server")
-
-            if not isinstance(server, dict):
-                raise ValueError("Missing server data")
-
-            if not isinstance(server.get("online"), bool):
-                raise ValueError("Missing online status")
-
-            return server
-
-        except Exception as error:
-            print(
-                f"API attempt {attempt}/{MAX_RETRIES} failed: "
-                f"{type(error).__name__}",
-                flush=True,
-            )
-
-            if attempt < MAX_RETRIES:
-                time.sleep(attempt * 2)
-
-    return None
+def log_error(source, error):
+    if isinstance(error, urllib.error.HTTPError):
+        print(f"{source}: HTTP {error.code}", flush=True)
+    else:
+        print(
+            f"{source}: {type(error).__name__}",
+            flush=True,
+        )
 
 
-# ───────── FORMATTING ─────────
+# ━━━━━━━━━ FORMATTING ━━━━━━━━━
 
 def clean(value):
     if value is None:
         return "Unknown"
 
     if isinstance(value, list):
-        value = "\n".join(str(item) for item in value)
+        value = "\n".join(str(x) for x in value)
 
-    value = str(value)
-
-    # Remove Minecraft formatting codes
     value = re.sub(
-        r"(?i)§[0-9a-fk-orx]",
-        "",
-        value,
+        r"(?i)§[0-9a-fk-orx]", "", str(value)
     )
 
-    # Prevent unwanted mentions
     value = value.replace("@", "@\u200b")
-
     return value.strip()[:1000] or "Unknown"
 
 
-def format_ping(value):
-    if isinstance(value, dict):
-        latency = value.get("time")
-        quality = value.get("quality")
-    else:
-        latency = value
-        quality = None
-
-    if latency is None or isinstance(latency, bool):
-        return "Unknown"
-
+def number(value):
     try:
-        latency = float(latency)
+        if isinstance(value, bool):
+            return None
 
-        if latency < 0 or not latency < float("inf"):
-            return "Unknown"
+        result = int(value)
+        return result if result >= 0 else None
+    except (ValueError, TypeError, OverflowError):
+        return None
 
-        result = f"{latency:g} ms"
 
-    except (TypeError, ValueError):
+def quality(ping):
+    if ping is None:
         return "Unknown"
-
-    if quality:
-        result += f" ({clean(quality).title()[:50]})"
-
-    return result
+    if ping <= 80:
+        return "Excellent"
+    if ping <= 150:
+        return "Good"
+    if ping <= 250:
+        return "Fair"
+    return "High"
 
 
 def player_bar(count, maximum):
+    if count is None or not maximum:
+        return "░" * 12
+
+    filled = round(
+        max(0, min(1, count / maximum)) * 12
+    )
+
+    if count > 0:
+        filled = max(1, filled)
+
+    return "█" * filled + "░" * (12 - filled)
+
+
+# ━━━━━━━━━ DIRECT EAGLERCRAFT QUERY ━━━━━━━━━
+
+def query_websocket(address):
+    import websocket
+
+    print(f"Querying WSS: {address}", flush=True)
+
+    connection = None
+
     try:
-        count = int(count)
-        maximum = int(maximum)
+        start = time.monotonic()
 
-        if maximum <= 0:
-            return "──────────"
+        connection = websocket.create_connection(
+            f"wss://{address}",
+            timeout=TIMEOUT,
+            origin="https://englishisfun.site",
+        )
 
-        ratio = max(0, min(1, count / maximum))
-        filled = round(ratio * 10)
+        connection.send("Accept: MOTD")
 
-        return "━" * filled + "─" * (10 - filled)
+        deadline = time.monotonic() + TIMEOUT
 
-    except (TypeError, ValueError):
-        return "──────────"
+        while time.monotonic() < deadline:
+            connection.settimeout(
+                max(0.1, deadline - time.monotonic())
+            )
+
+            raw = connection.recv()
+
+            if not raw:
+                break
+
+            if isinstance(raw, bytes):
+                continue
+
+            try:
+                packet = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+
+            if not isinstance(packet, dict):
+                continue
+
+            data = packet.get("data", packet)
+
+            if not isinstance(data, dict):
+                continue
+
+            count = number(data.get("online"))
+            maximum = number(data.get("max"))
+
+            if count is None or maximum is None:
+                continue
+
+            ping = round(
+                (time.monotonic() - start) * 1000
+            )
+
+            print(
+                f"WSS SUCCESS: {address} | "
+                f"{count}/{maximum} | {ping}ms",
+                flush=True,
+            )
+
+            return {
+                "online": True,
+                "players": count,
+                "max": maximum,
+                "ping": ping,
+                "version": VERSION,
+                "motd": clean(data.get("motd")),
+                "source": f"Direct WSS • {address}",
+                "address": address,
+            }
+
+        raise ValueError("No valid MOTD response")
+
+    finally:
+        if connection is not None:
+            try:
+                connection.close(timeout=1)
+            except Exception:
+                pass
 
 
-# ───────── DISCORD EMBED ─────────
+# ━━━━━━━━━ BACKUP API ━━━━━━━━━
+
+def query_api(address):
+    url = (
+        "https://topeaglerservers.com/api/status/"
+        + address
+    )
+
+    print(f"Querying API: {address}", flush=True)
+
+    response = request_json(url)
+
+    if not isinstance(response, dict):
+        raise ValueError("Invalid API response")
+
+    if response.get("success") is False:
+        raise ValueError("API returned success=false")
+
+    server = response.get("server")
+
+    if not isinstance(server, dict):
+        raise ValueError("Missing server object")
+
+    online = server.get("online")
+
+    if not isinstance(online, bool):
+        raise ValueError("Invalid online status")
+
+    players = server.get("players") or {}
+
+    if not isinstance(players, dict):
+        players = {}
+
+    ping = server.get("ping")
+
+    if isinstance(ping, dict):
+        ping = ping.get("time")
+
+    return {
+        "online": online,
+        "players": number(players.get("online")),
+        "max": number(players.get("max")),
+        "ping": number(ping),
+        "version": clean(server.get("version") or VERSION),
+        "motd": clean(server.get("motd")),
+        "source": f"Status API • {address}",
+        "address": address,
+    }
+
+
+# ━━━━━━━━━ STATUS ENGINE ━━━━━━━━━
+
+def get_status():
+    # Query the actual server first.
+    for address in (SERVER, BACKUP):
+        try:
+            return query_websocket(address)
+        except Exception as error:
+            log_error(f"WSS {address}", error)
+
+    # Fall back to the external API.
+    offline_results = []
+
+    for address in (SERVER, BACKUP):
+        try:
+            result = query_api(address)
+
+            if result["online"]:
+                return result
+
+            offline_results.append(result)
+
+        except Exception as error:
+            log_error(f"API {address}", error)
+
+    # Only report offline if the origin's API
+    # explicitly reports it as offline.
+    for result in offline_results:
+        if result["address"] == BACKUP:
+            return result
+
+    # Failed queries do not prove an outage.
+    return {
+        "online": None,
+        "players": None,
+        "max": None,
+        "ping": None,
+        "version": VERSION,
+        "motd": "No status response received.",
+        "source": "All status queries failed",
+        "address": None,
+    }
+
+
+# ━━━━━━━━━ DISCORD EMBED ━━━━━━━━━
 
 def make_embed():
-    server = get_status()
+    result = get_status()
+    online = result["online"]
 
-    status = "🟡 STATUS UNAVAILABLE"
-    description = "The status service is temporarily unavailable."
-    color = 0xFEE75C
+    if online is True:
+        status = "🟢 ONLINE"
+        color = 0x57F287
 
-    players = "Unknown"
-    version = "Unknown"
-    ping = "Unknown"
-    motd = "Unavailable"
-    bar = "──────────"
-
-    if server is not None:
-        online = server.get("online")
-
-        if online is True:
-            status = "🟢 ONLINE"
-            color = 0x57F287
+        if result["address"] == SERVER:
             description = "The server is online and ready to play."
-
-        elif online is False:
-            status = "🔴 OFFLINE"
-            color = 0xED4245
-            description = "The status service reports the server offline."
-
-        player_data = server.get("players") or {}
-
-        if online is True and isinstance(player_data, dict):
-            count = player_data.get("online")
-            maximum = player_data.get("max")
-
-            if count is not None:
-                players = (
-                    f"{clean(count)[:30]} / "
-                    f"{clean(maximum)[:30] if maximum is not None else '?'}"
-                )
-                bar = player_bar(count, maximum)
-
-        version = clean(server.get("version"))
-        motd = clean(server.get("motd"))
-
-        if online is True:
-            ping = format_ping(server.get("ping"))
         else:
-            ping = "Unavailable"
-            players = "Unavailable"
+            description = (
+                "The server is responding through its backup address.\n"
+                "The primary address could not be verified."
+            )
+
+    elif online is False:
+        status = "🔴 OFFLINE"
+        color = 0xED4245
+        description = "The status API reports the server offline."
+
+    else:
+        status = "🟡 STATUS UNAVAILABLE"
+        color = 0xFEE75C
+        description = "Unable to verify the server's current status."
+
+    count = result["players"]
+    maximum = result["max"]
+    ping = result["ping"]
+
+    if online is True and count is not None:
+        players = f"{count} / {maximum if maximum is not None else '?'}"
+        bar = player_bar(count, maximum)
+        players = f"**{players}**\n`{bar}`"
+    else:
+        players = "Unavailable"
+
+    if online is True and ping is not None:
+        latency = f"**{ping} ms**\n{quality(ping)}"
+    else:
+        latency = "Unavailable"
+
+    motd = result["motd"]
 
     print(
-        f"Status: {status} | "
-        f"Players: {players} | "
-        f"Ping: {ping}",
+        f"FINAL STATUS: {status} | "
+        f"Source: {result['source']}",
         flush=True,
     )
 
     return {
         "title": "✦ NICHOLASSMP OFFICIAL",
+        "url": "https://englishisfun.site",
         "description": (
             f"## {status}\n"
             f"{description}\n\n"
             "**SEASON 2**\n"
-            "Survival · OneBlock · Pillars · KitPvP · Dungeons"
+            "Survival · OneBlock · Pillars · "
+            "KitPvP · Dungeons"
         ),
         "color": color,
         "fields": [
             {
                 "name": "👥 Players",
-                "value": f"**{players}**\n`{bar}`",
+                "value": players,
                 "inline": True,
             },
             {
                 "name": "📡 Latency",
-                "value": f"**{ping}**",
+                "value": latency,
                 "inline": True,
             },
             {
                 "name": "🎮 Version",
-                "value": f"**{version}**",
+                "value": f"**{result['version']}**",
                 "inline": True,
             },
             {
                 "name": "🌐 Server Address",
                 "value": f"```{SERVER}```",
+                "inline": False,
+            },
+            {
+                "name": "🔌 Backup Address",
+                "value": f"`{BACKUP}`",
                 "inline": False,
             },
             {
@@ -244,141 +388,112 @@ def make_embed():
             },
             {
                 "name": "🔗 Official Website",
-                "value": "[englishisfun.site](https://englishisfun.site)",
+                "value": (
+                    "[englishisfun.site]"
+                    "(https://englishisfun.site)"
+                ),
                 "inline": False,
             },
         ],
         "footer": {
-            "text": "NicholasSMP • Automatic Status Monitor"
+            "text": (
+                "NicholasSMP • "
+                + result["source"]
+            )
         },
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(
+            timezone.utc
+        ).isoformat(),
     }
 
 
-# ───────── DISCORD WEBHOOK ─────────
+# ━━━━━━━━━ DISCORD UPDATE ━━━━━━━━━
 
 def update_discord(payload):
     if MESSAGE_ID:
         url = f"{WEBHOOK}/messages/{MESSAGE_ID}"
 
-        for attempt in range(1, MAX_RETRIES + 1):
+        for attempt in range(3):
             try:
                 request_json(url, "PATCH", payload)
 
                 print(
-                    "SUCCESS: Existing status message updated.",
+                    "SUCCESS: Discord status updated.",
                     flush=True,
                 )
-                return True
+                return
 
             except urllib.error.HTTPError as error:
-                print(
-                    f"Discord HTTP error: {error.code}",
-                    flush=True,
-                )
-
-                if error.code == 404:
-                    print(
-                        "Status message not found. Check "
-                        "DISCORD_MESSAGE_ID and DISCORD_WEBHOOK_URL.",
-                        flush=True,
-                    )
-                    return False
+                log_error("Discord", error)
 
                 if error.code == 429:
                     try:
-                        data = json.loads(error.read())
-                        delay = float(data.get("retry_after", 5))
+                        delay = json.loads(
+                            error.read()
+                        ).get("retry_after", 5)
+                        time.sleep(max(1, float(delay)))
                     except Exception:
-                        delay = 5
+                        time.sleep(5)
 
-                    time.sleep(max(1, delay))
                     continue
 
                 if error.code >= 500:
-                    time.sleep(attempt * 2)
+                    time.sleep(2 ** attempt)
                     continue
 
-                return False
+                if error.code == 404:
+                    raise SystemExit(
+                        "Status message missing. "
+                        "Check DISCORD_MESSAGE_ID."
+                    )
+
+                raise SystemExit("Discord request failed.")
 
             except Exception as error:
-                print(
-                    f"Discord request failed: "
-                    f"{type(error).__name__}",
-                    flush=True,
-                )
-                time.sleep(attempt * 2)
+                log_error("Discord", error)
+                time.sleep(2 ** attempt)
 
-        return False
+        raise SystemExit("Discord update failed after retries.")
 
-    # First-time setup only
+    # First-time setup only.
     payload["username"] = "NicholasSMP Status"
 
     try:
-        result = request_json(
+        response = request_json(
             f"{WEBHOOK}?wait=true",
             "POST",
             payload,
         )
-
-        new_id = result.get("id")
-
-        if not new_id:
-            print("Discord did not return a message ID.")
-            return False
-
-        print("SUCCESS: Created status message.", flush=True)
-        print(f"DISCORD_MESSAGE_ID={new_id}", flush=True)
-        print(
-            "Save this ID in your GitHub Actions secrets.",
-            flush=True,
-        )
-        return True
-
-    except urllib.error.HTTPError as error:
-        print(f"Discord HTTP error: {error.code}", flush=True)
-        return False
-
     except Exception as error:
-        print(
-            f"Webhook failed: {type(error).__name__}",
-            flush=True,
-        )
-        return False
+        log_error("Discord", error)
+        raise SystemExit("Failed to create status message.")
+
+    if not response.get("id"):
+        raise SystemExit("Discord returned no message ID.")
+
+    print(
+        f"DISCORD_MESSAGE_ID={response['id']}",
+        flush=True,
+    )
 
 
-# ───────── MAIN ─────────
+# ━━━━━━━━━ MAIN ━━━━━━━━━
 
 def main():
-    print("NicholasSMP Status Monitor v7.0", flush=True)
+    print("NicholasSMP Status Engine v8.0", flush=True)
 
     if not WEBHOOK:
-        print("ERROR: DISCORD_WEBHOOK_URL is missing.")
-        sys.exit(1)
-
-    if not re.fullmatch(
-        r"https://(?:discord\.com|discordapp\.com)"
-        r"/api(?:/v\d+)?/webhooks/\d+/[\w-]+",
-        WEBHOOK,
-    ):
-        print("ERROR: Invalid Discord webhook URL.")
-        sys.exit(1)
+        raise SystemExit("Missing DISCORD_WEBHOOK_URL")
 
     if MESSAGE_ID and not MESSAGE_ID.isdigit():
-        print("ERROR: Invalid DISCORD_MESSAGE_ID.")
-        sys.exit(1)
+        raise SystemExit("Invalid DISCORD_MESSAGE_ID")
 
     payload = {
         "embeds": [make_embed()],
-        "allowed_mentions": {
-            "parse": []
-        },
+        "allowed_mentions": {"parse": []},
     }
 
-    if not update_discord(payload):
-        sys.exit(1)
-
-    print("Status update complete.", flush=True)
+    update_discord(payload)
 
 
 if __name__ == "__main__":
