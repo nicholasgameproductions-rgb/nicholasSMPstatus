@@ -353,7 +353,7 @@ def make_embed():
             },
             {
                 "name": "🔗 My Site",
-                "value": f"[englishisfun.site]({WEBSITE})",
+                "value": f"[ngp-hub.nicholasgameproductions.workers.dev"]({WEBSITE})",
                 "inline": False,
             },
         ],
