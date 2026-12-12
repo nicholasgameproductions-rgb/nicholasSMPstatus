@@ -6,7 +6,7 @@ import urllib.request
 import urllib.error
 from datetime import datetime, timezone
 
-# CONFIGURATION
+# Keep the public address separate from the backup status endpoint.
 
 SERVER = "nicholasgp.englishisfun.site"
 BACKUP = "nicholasgp.eagler.host"
@@ -27,7 +27,7 @@ MESSAGE_ID = os.getenv(
 TIMEOUT = 10
 
 
-# HTTP REQUESTS
+# Never print request URLs here. A Discord webhook URL is basically a damn password.
 
 def request_json(url, method="GET", payload=None):
     body = (
@@ -67,7 +67,7 @@ def log_error(source, error):
         )
 
 
-# FORMATTING
+# Discord formatting; server MOTDs are not trusted input.
 
 def clean(value):
     if value is None:
@@ -129,7 +129,7 @@ def player_bar(count, maximum):
     return "█" * filled + "░" * (12 - filled)
 
 
-# DIRECT EAGLERCRAFT CONNECTION
+# A socket opening isn't proof the Minecraft server is responding.
 
 def query_websocket(address):
     import websocket
@@ -219,7 +219,7 @@ def query_websocket(address):
                 pass
 
 
-# BACKUP STATUS API
+# If WSS has a bad day, ask the status API.
 
 def query_api(address):
     url = (
@@ -274,7 +274,7 @@ def query_api(address):
     }
 
 
-# STATUS ENGINE
+# A failed request doesn't mean the server is dead. Don't cry wolf.
 
 def get_status():
     for address in (SERVER, BACKUP):
@@ -320,7 +320,7 @@ def get_status():
     }
 
 
-# DISCORD EMBED
+# Keep the status, player count and ping tied to the same response.
 
 def make_embed():
     result = get_status()
@@ -445,7 +445,7 @@ def make_embed():
     }
 
 
-# DISCORD WEBHOOK
+# Edit the existing message rather than spamming the damn channel.
 
 def update_discord(payload):
     if MESSAGE_ID:
@@ -506,7 +506,7 @@ def update_discord(payload):
             "Discord update failed after retries."
         )
 
-    # FIRST-TIME SETUP ONLY
+    # Only create a message during setup; the ID is needed for future edits.
 
     payload["username"] = "NicholasSMP Status"
 
@@ -534,8 +534,6 @@ def update_discord(payload):
         flush=True,
     )
 
-
-# MAIN
 
 def main():
     print(
