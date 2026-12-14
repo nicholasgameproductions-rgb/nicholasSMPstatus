@@ -6,10 +6,9 @@ import urllib.request
 import urllib.error
 from datetime import datetime, timezone
 
-# Keep the public address separate from the backup status endpoint.
+# Use the public server address for both status sources.
 
-SERVER = "nicholasgp.englishisfun.site"
-BACKUP = "nicholasgp.eagler.host"
+SERVER = "play.nicholasgp.lol"
 
 WEBSITE = "https://ngp-hub.nicholasgameproductions.workers.dev/"
 ORIGIN = "https://englishisfun.site"
@@ -277,7 +276,7 @@ def query_api(address):
 # A failed request doesn't mean the server is dead. Don't cry wolf.
 
 def get_status():
-    for address in (SERVER, BACKUP):
+    for address in (SERVER,):
         try:
             return query_websocket(address)
 
@@ -289,7 +288,7 @@ def get_status():
 
     offline_results = []
 
-    for address in (BACKUP, SERVER, "nicholasgp"):
+    for address in (SERVER,):
         try:
             result = query_api(address)
 
@@ -305,7 +304,7 @@ def get_status():
             )
 
     for result in offline_results:
-        if result["address"] == BACKUP:
+        if result["address"] == SERVER:
             return result
 
     return {
