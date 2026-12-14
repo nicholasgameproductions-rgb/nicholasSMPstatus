@@ -10,8 +10,8 @@ from datetime import datetime, timezone
 
 SERVER = "play.nicholasgp.lol"
 
-WEBSITE = "https://ngp-hub.nicholasgameproductions.workers.dev/"
-ORIGIN = "https://englishisfun.site"
+WEBSITE = "https://nicholasgp.lol"
+ORIGIN = "https://nicholasgp.lol"
 
 VERSION = "1.12.2"
 
