@@ -88,7 +88,7 @@ def clean(value):
 
 def number(value):
     try:
-        if isinstance(value, bool):
+        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
             return None
 
         result = int(value)
@@ -183,7 +183,7 @@ def query_websocket(address):
             count = number(data.get("online"))
             maximum = number(data.get("max"))
 
-            if count is None or maximum is None:
+            if count is None or not maximum:
                 continue
 
             ping = round(
@@ -244,6 +244,20 @@ def query_api(address):
     if not isinstance(server, dict):
         raise ValueError("Missing server object")
 
+    checked = server.get("lastChecked", response.get("timestamp"))
+    if isinstance(checked, str):
+        stamp = datetime.fromisoformat(checked.replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            raise ValueError("Missing time zone")
+        checked = stamp.timestamp()
+    elif isinstance(checked, (int, float)) and not isinstance(checked, bool):
+        if checked > 10**11:
+            checked /= 1000
+    else:
+        raise ValueError("Missing timestamp")
+    if not -60 <= time.time() - checked <= 180:
+        raise ValueError("Outdated status")
+
     online = server.get("online")
 
     if not isinstance(online, bool):
@@ -276,36 +290,18 @@ def query_api(address):
 # A failed request doesn't mean the server is dead. Don't cry wolf.
 
 def get_status():
-    for address in (SERVER,):
+    try:
+        return query_websocket(SERVER)
+    except Exception as error:
+        log_error("WSS", error)
+
+    for address in (SERVER, "nicholasgp.eagler.host"):
         try:
-            return query_websocket(address)
-
+            return query_api(address)
         except Exception as error:
-            log_error(
-                f"WSS {address}",
-                error,
-            )
-
-    offline_results = []
-
-    for address in (SERVER,):
-        try:
-            result = query_api(address)
-
-            if result["online"]:
-                return result
-
-            offline_results.append(result)
-
-        except Exception as error:
-            log_error(
-                f"API {address}",
-                error,
-            )
-
-    for result in offline_results:
-        if result["address"] == SERVER:
-            return result
+            log_error(f"API {address}", error)
+            if not isinstance(error, urllib.error.HTTPError) or error.code != 404:
+                break
 
     return {
         "online": None,
@@ -393,7 +389,6 @@ def make_embed():
         "description": (
             f"## {status}\n"
             f"{description}\n\n"
-            "**SEASON 2**\n"
             "Survival · OneBlock · Pillars · "
             "KitPvP · Dungeons"
         ),
@@ -544,6 +539,9 @@ def main():
         raise SystemExit(
             "Missing DISCORD_WEBHOOK_URL"
         )
+
+    if not MESSAGE_ID and os.getenv("GITHUB_EVENT_NAME") == "schedule":
+        raise SystemExit("Set DISCORD_MESSAGE_ID before scheduled updates")
 
     if MESSAGE_ID and not MESSAGE_ID.isdigit():
         raise SystemExit(
