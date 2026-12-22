@@ -6,9 +6,10 @@ import urllib.request
 import urllib.error
 from datetime import datetime, timezone
 
-# Use the public server address for both status sources.
+# The listing uses the public alias. Show players the same address as quick join.
 
 SERVER = "play.nicholasgp.lol"
+JOIN_ADDRESS = "nicholasgp.eagler.host"
 
 WEBSITE = "https://nicholasgp.lol"
 ORIGIN = "https://nicholasgp.lol"
@@ -295,11 +296,14 @@ def get_status():
     except Exception as error:
         log_error("WSS", error)
 
-    for address in (SERVER, "nicholasgp.eagler.host"):
+    for address in (SERVER, JOIN_ADDRESS):
         try:
             return query_api(address)
         except Exception as error:
             log_error(f"API {address}", error)
+            # A stale listing can have a fresh counterpart. Never retry a rate limit.
+            if isinstance(error, ValueError):
+                continue
             if not isinstance(error, urllib.error.HTTPError) or error.code != 404:
                 break
 
@@ -412,7 +416,7 @@ def make_embed():
             },
             {
                 "name": "🌐 Server Address",
-                "value": f"```{SERVER}```",
+                "value": f"```{JOIN_ADDRESS}```",
                 "inline": False,
             },
             {

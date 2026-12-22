@@ -28,6 +28,16 @@ class StatusTests(unittest.TestCase):
             self.assertIs(status.get_status()['online'], True if calls == 2 else None)
             self.assertEqual(api.call_count, calls)
 
+    @patch('status.query_websocket', side_effect=TimeoutError)
+    @patch('status.query_api')
+    def test_stale_listing_fallback(self, api, socket):
+        api.side_effect = [ValueError('Outdated status'), {'online': False}]
+        self.assertIs(status.get_status()['online'], False)
+        self.assertEqual([call.args[0] for call in api.call_args_list],
+                         [status.SERVER, status.JOIN_ADDRESS])
+        api.side_effect = [ValueError('Invalid status'), ValueError('Outdated status')]
+        self.assertIsNone(status.get_status()['online'])
+
     @patch.dict(os.environ, GITHUB_EVENT_NAME='schedule')
     @patch.multiple(status, WEBHOOK='test', MESSAGE_ID='')
     @patch('status.request_json')
